@@ -47,7 +47,9 @@ Packets are retried until acknowledged and carry a sequence number so repeated t
 
 The START firmware moves through these states: `WaitingForClearBeam` (beam clear continuously for 2 seconds), `Ready` (waiting for a skier), `SendingStart` (retrying until FINISH acknowledges), and `WaitingForFinish` (waiting for the result). After displaying a result, START returns to `Ready` and can time the next run without a restart. FINISH returns to waiting for the next start packet after acknowledging each result.
 
-START records the active measurement separately from completed results. Both OLEDs use the same dashboard layout: gate name, latest time, active-run count, and gate status. START shows the averaged result; FINISH shows its own measured interval. After a restart, START's OLED shows `--.-- s` until a new result is completed, while the history remains available on the phone. Up to 100 results are saved in ESP32 non-volatile storage; when full, the oldest result is discarded.
+START records the active measurement separately from completed results. Both OLEDs use the same dashboard layout: gate name, latest time, active-run count, and gate status. The `L` and `B` indicators show LoRa link and beam status; a blinking outline marks a problem. Both gates display the same averaged result; the individual START and FINISH intervals remain available in the phone history and serial logs. After a restart, START's OLED shows `--.-- s` until a new result is completed, while the history remains available on the phone. Up to 100 results are saved in ESP32 non-volatile storage; when full, the oldest result is discarded.
+
+If START loses its heartbeat during an active run or while FINISH is retrying a result, FINISH cancels the pending run after 5 seconds and remains in standby listening for START to return.
 
 ## Local results page
 

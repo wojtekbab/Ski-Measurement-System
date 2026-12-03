@@ -18,11 +18,30 @@ constexpr int k_lora_reset_pin = 14;
 constexpr int k_lora_irq_pin = 26;
 constexpr long k_lora_frequency_hz = 868000000L;
 constexpr uint8_t k_oled_address = 0x3C;
+constexpr uint8_t k_link_indicator_x = 100;
+constexpr uint8_t k_beam_indicator_x = 117;
 
 Adafruit_SSD1306 display(128, 64, &Wire, -1);
 bool display_available = false;
+bool gate_indicators_initialized = false;
+bool gate_link_ok = false;
+bool gate_beam_ok = false;
+bool gate_indicator_phase = false;
 volatile bool beam_event_pending = false;
 volatile uint32_t beam_event_micros = 0;
+
+void drawGateIndicator(uint8_t x, bool healthy, bool blink_phase) {
+  display.fillCircle(x, 4, 2, SSD1306_BLACK);
+  if (healthy) {
+    display.fillCircle(x, 4, 2, SSD1306_WHITE);
+  } else if (blink_phase) {
+    display.drawCircle(x, 4, 2, SSD1306_WHITE);
+  }
+}
+
+bool gateIndicatorBlinkPhase() {
+  return ((millis() / 350) % 2) != 0;
+}
 
 void IRAM_ATTR onBeamFalling() {
   beam_event_micros = micros();
@@ -168,10 +187,15 @@ void logElapsed(uint32_t average_us, uint32_t start_us, uint32_t finish_us) {
 
 void showGateStatus(const char *gate_name, bool has_result,
                     uint32_t latest_elapsed_us, uint8_t active_runs,
-                    const char *status) {
+                    bool link_ok, bool beam_ok, const char *status) {
   if (!display_available) {
     return;
   }
+
+  gate_link_ok = link_ok;
+  gate_beam_ok = beam_ok;
+  gate_indicator_phase = gateIndicatorBlinkPhase();
+  gate_indicators_initialized = true;
 
   display.clearDisplay();
   display.setTextColor(SSD1306_WHITE);
@@ -179,8 +203,14 @@ void showGateStatus(const char *gate_name, bool has_result,
   display.setCursor(0, 0);
   display.print(gate_name);
   display.setCursor(70, 0);
-  display.print(F("ACTIVE: "));
+  display.print(F("A:"));
   display.print(active_runs);
+  display.setCursor(91, 0);
+  display.print(F("L"));
+  drawGateIndicator(k_link_indicator_x, link_ok, gate_indicator_phase);
+  display.setCursor(106, 0);
+  display.print(F("B"));
+  drawGateIndicator(k_beam_indicator_x, beam_ok, gate_indicator_phase);
   display.drawFastHLine(0, 10, 128, SSD1306_WHITE);
 
   display.setCursor(0, 14);
@@ -198,6 +228,28 @@ void showGateStatus(const char *gate_name, bool has_result,
   display.setTextSize(1);
   display.setCursor(0, 55);
   display.print(status);
+  display.display();
+}
+
+void updateGateStatusIndicators(bool link_ok, bool beam_ok) {
+  if (!display_available) {
+    return;
+  }
+
+  const bool blink_phase = gateIndicatorBlinkPhase();
+  const bool has_warning = !link_ok || !beam_ok;
+  if (gate_indicators_initialized && link_ok == gate_link_ok &&
+      beam_ok == gate_beam_ok &&
+      (!has_warning || blink_phase == gate_indicator_phase)) {
+    return;
+  }
+
+  gate_indicators_initialized = true;
+  gate_link_ok = link_ok;
+  gate_beam_ok = beam_ok;
+  gate_indicator_phase = blink_phase;
+  drawGateIndicator(k_link_indicator_x, link_ok, blink_phase);
+  drawGateIndicator(k_beam_indicator_x, beam_ok, blink_phase);
   display.display();
 }
 

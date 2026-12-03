@@ -45,8 +45,10 @@ bool peerIsAlive()
 void showFinishScreen(const char *status) {
   const bool active_runs =
       state == FinishState::Armed || state == FinishState::SendingFinish;
+  const bool beam_ok = beamIsClear() || active_runs;
   showGateStatus("FINISH GATE", has_finished_measurement,
-                 last_finished_elapsed_us, active_runs ? 1 : 0, status);
+                 last_finished_elapsed_us, active_runs ? 1 : 0,
+                 peerIsAlive(), beam_ok, status);
 }
 
 void handleFinishPacket(const RadioPacket &packet) {
@@ -75,10 +77,11 @@ void handleFinishPacket(const RadioPacket &packet) {
     clearBeamEvent();
     last_peer_alive_ms = millis();
     has_peer_alive = true;
-    last_finished_elapsed_us = finish_elapsed_us;
+    last_finished_elapsed_us =
+        packet.elapsed_us == 0 ? finish_elapsed_us : packet.elapsed_us;
     has_finished_measurement = true;
     state = FinishState::WaitingForStart;
-    showFinishScreen("WAITING FOR START");
+    showFinishScreen("READY FOR START");
   }
 }
 
@@ -89,7 +92,7 @@ void setup() {
   setupDisplay();
   setupBeamSensorAndInterrupt();
   setupRadio();
-  showFinishScreen("CLEAR BEAM TO START");
+  showFinishScreen("CLEAR BEAM");
 }
 
 void loop() {
@@ -110,13 +113,13 @@ void loop() {
   case FinishState::TimingClearBeam:
     if (!beamIsClear()) {
       state = FinishState::WaitingForClearBeam;
-      showFinishScreen("CLEAR BEAM TO START");
+      showFinishScreen("CLEAR BEAM");
     } else if (static_cast<int32_t>(
                    millis() - beam_clear_since_ms) >=
                k_beam_clear_duration_ms) {
       clearBeamEvent();
       state = FinishState::WaitingForPeer;
-      showFinishScreen("WAITING FOR START");
+      showFinishScreen(peerIsAlive() ? "READY FOR START" : "NO LINK");
     }
     break;
 
@@ -124,21 +127,21 @@ void loop() {
     if (!beamIsClear()) {
       clearBeamEvent();
       state = FinishState::WaitingForClearBeam;
-      showFinishScreen("CLEAR BEAM TO START");
+      showFinishScreen("CLEAR BEAM");
     } else if (peerIsAlive()) {
       state = FinishState::WaitingForStart;
-      showFinishScreen("WAITING FOR START");
+      showFinishScreen("READY FOR START");
     }
     break;
 
   case FinishState::WaitingForStart:
     if (!peerIsAlive()) {
       state = FinishState::WaitingForPeer;
-      showFinishScreen("NO START CONNECTION");
+      showFinishScreen("NO LINK");
     } else if (!beamIsClear()) {
       clearBeamEvent();
       state = FinishState::WaitingForClearBeam;
-      showFinishScreen("CLEAR BEAM TO START");
+      showFinishScreen("CLEAR BEAM");
     }
     break;
 
@@ -146,7 +149,7 @@ void loop() {
     if (!peerIsAlive()) {
       clearBeamEvent();
       state = FinishState::WaitingForPeer;
-      showFinishScreen("NO START CONNECTION");
+      showFinishScreen("NO LINK");
     } else if (takeBeamEvent(event_micros)) {
       finish_elapsed_us = event_micros - start_received_micros;
       state = FinishState::SendingFinish;
@@ -159,14 +162,23 @@ void loop() {
 
   case FinishState::SendingFinish:
     takeBeamEvent(event_micros);
-    if (static_cast<int32_t>(
-            millis() - next_finish_retry_ms) >= 0) {
+    if (!peerIsAlive()) {
+      clearBeamEvent();
+      state = FinishState::WaitingForPeer;
+      showFinishScreen("NO LINK");
+    } else if (static_cast<int32_t>(
+                   millis() - next_finish_retry_ms) >= 0) {
       sendPacket(PacketType::Finish, current_sequence, finish_elapsed_us);
       next_finish_retry_ms = millis() + k_retry_interval_ms;
     }
     break;
 
   }
+
+  updateGateStatusIndicators(
+      peerIsAlive(),
+      beamIsClear() || state == FinishState::Armed ||
+          state == FinishState::SendingFinish);
 
   if (static_cast<int32_t>(millis() - next_alive_send_ms) >= 0) {
     sendPacket(PacketType::Alive, 0);

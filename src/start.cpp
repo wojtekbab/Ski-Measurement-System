@@ -36,6 +36,8 @@ namespace
   bool has_finished_sequence = false;
   ResultsManager results_manager;
 
+  bool peerIsAlive();
+
   void showStartScreen(const char *status)
   {
     const bool has_result = results_manager.hasLatestResultThisSession();
@@ -43,8 +45,9 @@ namespace
         has_result ? results_manager.latestResult().elapsed_us : 0;
     const uint8_t active_runs =
         results_manager.hasActiveMeasurement() ? 1 : 0;
+    const bool beam_ok = beamIsClear() || active_runs > 0;
     showGateStatus("START GATE", has_result, latest_elapsed_us, active_runs,
-                   status);
+                   peerIsAlive(), beam_ok, status);
   }
 
   bool peerIsAlive()
@@ -76,52 +79,50 @@ namespace
         packet.sequence == current_sequence)
     {
       state = StartState::WaitingForFinish;
-      showStartScreen("WAITING FOR FINISH");
+      showStartScreen("RUNNING");
     }
-    else if (packet_type == PacketType::Finish &&
-             ((active_measurement &&
-               packet.sequence == current_sequence) ||
-              (has_finished_sequence &&
-               packet.sequence == last_finished_sequence)))
+    else if (packet_type == PacketType::Finish)
     {
-      const uint32_t finish_received_micros = micros();
-      sendPacket(PacketType::FinishAck, packet.sequence);
-      if ((state != StartState::SendingStart &&
-           state != StartState::WaitingForFinish) ||
-          packet.sequence != current_sequence)
+      if (active_measurement && packet.sequence == current_sequence)
       {
-        return;
+        const uint32_t finish_received_micros = micros();
+        const uint32_t local_elapsed_us =
+            finish_received_micros - start_event_micros;
+        const uint32_t finish_elapsed_us = packet.elapsed_us;
+        const uint32_t average_us = static_cast<uint32_t>(
+            (static_cast<uint64_t>(local_elapsed_us) + finish_elapsed_us) / 2);
+
+        const CompletionStatus completion =
+            results_manager.completeMeasurement(
+                current_sequence, average_us, local_elapsed_us,
+                finish_elapsed_us);
+        if (completion == CompletionStatus::NotActive)
+        {
+          Serial.println(F("ERROR: No matching active result to complete."));
+          return;
+        }
+        if (completion == CompletionStatus::StorageError)
+        {
+          Serial.println(
+              F("ERROR: Result kept in RAM but could not be saved to flash."));
+        }
+
+        sendPacket(PacketType::FinishAck, packet.sequence, average_us);
+        logElapsed(average_us, local_elapsed_us, finish_elapsed_us);
+        clearBeamEvent();
+        state = StartState::Ready;
+        last_finished_sequence = current_sequence;
+        has_finished_sequence = true;
+
+        showStartScreen(peerIsAlive() ? "READY" : "NO LINK");
       }
-
-      const uint32_t local_elapsed_us =
-          finish_received_micros - start_event_micros;
-      const uint32_t finish_elapsed_us = packet.elapsed_us;
-      const uint32_t average_us = static_cast<uint32_t>(
-          (static_cast<uint64_t>(local_elapsed_us) + finish_elapsed_us) / 2);
-
-      const CompletionStatus completion =
-          results_manager.completeMeasurement(
-              current_sequence, average_us, local_elapsed_us,
-              finish_elapsed_us);
-      if (completion == CompletionStatus::NotActive)
+      else if (has_finished_sequence &&
+               packet.sequence == last_finished_sequence &&
+               results_manager.hasLatestResult())
       {
-        Serial.println(F("ERROR: No matching active result to complete."));
-        return;
+        sendPacket(PacketType::FinishAck, packet.sequence,
+                   results_manager.latestResult().elapsed_us);
       }
-      if (completion == CompletionStatus::StorageError)
-      {
-        Serial.println(
-            F("ERROR: Result kept in RAM but could not be saved to flash."));
-      }
-
-      logElapsed(average_us, local_elapsed_us, finish_elapsed_us);
-      clearBeamEvent();
-      state = StartState::Ready;
-      last_finished_sequence = current_sequence;
-      has_finished_sequence = true;
-
-      showStartScreen(peerIsAlive() ? "READY - BREAK BEAM"
-                                    : "NO FINISH CONNECTION");
     }
   }
 
@@ -138,7 +139,7 @@ void setup()
     Serial.println(F("ERROR: Could not load result history from flash."));
   }
   beginWebServer(results_manager);
-  showStartScreen("CLEAR BEAM TO START");
+  showStartScreen("CLEAR BEAM");
 }
 
 void loop()
@@ -165,7 +166,7 @@ void loop()
     if (!beamIsClear())
     {
       state = StartState::WaitingForClearBeam;
-      showStartScreen("CLEAR BEAM TO START");
+      showStartScreen("CLEAR BEAM");
     }
     else if (static_cast<int32_t>(
                  millis() - beam_clear_since_ms) >=
@@ -173,7 +174,7 @@ void loop()
     {
       clearBeamEvent();
       state = StartState::WaitingForPeer;
-      showStartScreen("WAITING FOR FINISH");
+      showStartScreen("LINK WAIT");
     }
     break;
 
@@ -182,12 +183,12 @@ void loop()
     {
       clearBeamEvent();
       state = StartState::WaitingForClearBeam;
-      showStartScreen("CLEAR BEAM TO START");
+      showStartScreen("CLEAR BEAM");
     }
     else if (peerIsAlive())
     {
       state = StartState::Ready;
-      showStartScreen("READY - BREAK BEAM");
+      showStartScreen("READY");
     }
     break;
 
@@ -195,7 +196,7 @@ void loop()
     if (!peerIsAlive())
     {
       state = StartState::WaitingForPeer;
-      showStartScreen("NO FINISH CONNECTION");
+      showStartScreen("NO LINK");
     }
     else if (takeBeamEvent(event_micros))
     {
@@ -211,7 +212,7 @@ void loop()
       next_start_retry_ms = 0;
       Serial.print(F("Start beam broken, sequence "));
       Serial.println(current_sequence);
-      showStartScreen("SENDING TO FINISH");
+      showStartScreen("SENDING START");
     }
     break;
 
@@ -221,6 +222,10 @@ void loop()
     takeBeamEvent(event_micros);
     break;
   }
+
+  updateGateStatusIndicators(peerIsAlive(),
+                             beamIsClear() ||
+                                 results_manager.hasActiveMeasurement());
 
   if (state == StartState::SendingStart &&
       static_cast<int32_t>(millis() - next_start_retry_ms) >= 0)
