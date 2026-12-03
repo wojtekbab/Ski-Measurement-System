@@ -1,0 +1,39 @@
+#pragma once
+
+#include <Arduino.h>
+
+namespace Timing {
+
+constexpr uint32_t k_retry_interval_ms = 300;
+constexpr uint8_t k_packet_magic = 0xA7;
+
+enum class PacketType : uint8_t {
+  Alive = 1,
+  Start = 2,
+  StartAck = 3,
+  Finish = 4,
+  FinishAck = 5,
+};
+
+struct __attribute__((packed)) RadioPacket {
+  uint8_t magic;
+  uint8_t type;
+  uint32_t sequence;
+  uint32_t elapsed_us;
+};
+
+static_assert(sizeof(RadioPacket) == 10, "Unexpected radio packet layout.");
+
+void setupDisplay();
+void setupBeamSensorAndInterrupt();
+bool beamIsClear();
+void clearBeamEvent();
+void setupRadio();
+bool takeBeamEvent(uint32_t &event_micros);
+bool sendPacket(PacketType type, uint32_t sequence, uint32_t elapsed_us = 0);
+bool receivePacket(RadioPacket &packet);
+void showMessage(const char *line1, const char *line2 = nullptr,
+                 const char *line3 = nullptr);
+void showElapsed(uint32_t average_us, uint32_t start_us, uint32_t finish_us);
+
+}  // namespace Timing
