@@ -154,7 +154,7 @@ void showMessage(const char *line1, const char *line2, const char *line3) {
   display.display();
 }
 
-void showElapsed(uint32_t average_us, uint32_t start_us, uint32_t finish_us) {
+void logElapsed(uint32_t average_us, uint32_t start_us, uint32_t finish_us) {
   Serial.print(F("Result: "));
   Serial.print(static_cast<double>(average_us) / 1000000.0, 2);
   Serial.println(F(" s"));
@@ -164,17 +164,40 @@ void showElapsed(uint32_t average_us, uint32_t start_us, uint32_t finish_us) {
   Serial.print(F("Finish: "));
   Serial.print(static_cast<double>(finish_us) / 1000000.0, 3);
   Serial.println(F(" s"));
+}
 
+void showGateStatus(const char *gate_name, bool has_result,
+                    uint32_t latest_elapsed_us, uint8_t active_runs,
+                    const char *status) {
   if (!display_available) {
     return;
   }
 
   display.clearDisplay();
   display.setTextColor(SSD1306_WHITE);
-  display.setTextSize(3);
-  display.setCursor(0, 16);
-  display.print(static_cast<double>(average_us) / 1000000.0, 2);
-  display.println(F(" s"));
+  display.setTextSize(1);
+  display.setCursor(0, 0);
+  display.print(gate_name);
+  display.setCursor(70, 0);
+  display.print(F("ACTIVE: "));
+  display.print(active_runs);
+  display.drawFastHLine(0, 10, 128, SSD1306_WHITE);
+
+  display.setCursor(0, 14);
+  display.print(F("LAST TIME"));
+  display.setTextSize(2);
+  display.setCursor(0, 25);
+  if (has_result) {
+    display.print(static_cast<double>(latest_elapsed_us) / 1000000.0, 2);
+    display.print(F(" s"));
+  } else {
+    display.print(F("--.-- s"));
+  }
+
+  display.drawFastHLine(0, 47, 128, SSD1306_WHITE);
+  display.setTextSize(1);
+  display.setCursor(0, 55);
+  display.print(status);
   display.display();
 }
 

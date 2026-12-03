@@ -34,6 +34,9 @@ bool sendPacket(PacketType type, uint32_t sequence, uint32_t elapsed_us = 0);
 bool receivePacket(RadioPacket &packet);
 void showMessage(const char *line1, const char *line2 = nullptr,
                  const char *line3 = nullptr);
-void showElapsed(uint32_t average_us, uint32_t start_us, uint32_t finish_us);
+void logElapsed(uint32_t average_us, uint32_t start_us, uint32_t finish_us);
+void showGateStatus(const char *gate_name, bool has_result,
+                    uint32_t latest_elapsed_us, uint8_t active_runs,
+                    const char *status);
 
 }  // namespace Timing

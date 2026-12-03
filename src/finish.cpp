@@ -29,6 +29,8 @@ uint32_t next_alive_send_ms = 0;
 uint32_t last_peer_alive_ms = 0;
 uint32_t beam_clear_since_ms = 0;
 bool has_peer_alive = false;
+uint32_t last_finished_elapsed_us = 0;
+bool has_finished_measurement = false;
 
 bool peerIsAlive()
 {
@@ -38,6 +40,13 @@ bool peerIsAlive()
   }
   return static_cast<int32_t>(
              millis() - last_peer_alive_ms) < k_peer_timeout_ms;
+}
+
+void showFinishScreen(const char *status) {
+  const bool active_runs =
+      state == FinishState::Armed || state == FinishState::SendingFinish;
+  showGateStatus("FINISH GATE", has_finished_measurement,
+                 last_finished_elapsed_us, active_runs ? 1 : 0, status);
 }
 
 void handleFinishPacket(const RadioPacket &packet) {
@@ -54,7 +63,7 @@ void handleFinishPacket(const RadioPacket &packet) {
       state = FinishState::Armed;
       Serial.print(F("Start received, sequence "));
       Serial.println(current_sequence);
-      showMessage("FINISH", "START OK");
+      showFinishScreen("RUNNING");
     }
     if (state == FinishState::Armed &&
         packet.sequence == current_sequence) {
@@ -66,8 +75,10 @@ void handleFinishPacket(const RadioPacket &packet) {
     clearBeamEvent();
     last_peer_alive_ms = millis();
     has_peer_alive = true;
+    last_finished_elapsed_us = finish_elapsed_us;
+    has_finished_measurement = true;
     state = FinishState::WaitingForStart;
-    showMessage("FINISH", "Ready", "Start?");
+    showFinishScreen("WAITING FOR START");
   }
 }
 
@@ -78,7 +89,7 @@ void setup() {
   setupDisplay();
   setupBeamSensorAndInterrupt();
   setupRadio();
-  showMessage("FINISH", "Waiting", "for beam");
+  showFinishScreen("CLEAR BEAM TO START");
 }
 
 void loop() {
@@ -99,12 +110,13 @@ void loop() {
   case FinishState::TimingClearBeam:
     if (!beamIsClear()) {
       state = FinishState::WaitingForClearBeam;
+      showFinishScreen("CLEAR BEAM TO START");
     } else if (static_cast<int32_t>(
                    millis() - beam_clear_since_ms) >=
                k_beam_clear_duration_ms) {
       clearBeamEvent();
       state = FinishState::WaitingForPeer;
-      showMessage("FINISH", "Waiting", "for START");
+      showFinishScreen("WAITING FOR START");
     }
     break;
 
@@ -112,19 +124,21 @@ void loop() {
     if (!beamIsClear()) {
       clearBeamEvent();
       state = FinishState::WaitingForClearBeam;
+      showFinishScreen("CLEAR BEAM TO START");
     } else if (peerIsAlive()) {
       state = FinishState::WaitingForStart;
-      showMessage("FINISH", "Ready", "Start?");
+      showFinishScreen("WAITING FOR START");
     }
     break;
 
   case FinishState::WaitingForStart:
     if (!peerIsAlive()) {
       state = FinishState::WaitingForPeer;
-      showMessage("FINISH", "No START");
+      showFinishScreen("NO START CONNECTION");
     } else if (!beamIsClear()) {
       clearBeamEvent();
       state = FinishState::WaitingForClearBeam;
+      showFinishScreen("CLEAR BEAM TO START");
     }
     break;
 
@@ -132,14 +146,14 @@ void loop() {
     if (!peerIsAlive()) {
       clearBeamEvent();
       state = FinishState::WaitingForPeer;
-      showMessage("FINISH", "No START");
+      showFinishScreen("NO START CONNECTION");
     } else if (takeBeamEvent(event_micros)) {
       finish_elapsed_us = event_micros - start_received_micros;
       state = FinishState::SendingFinish;
       next_finish_retry_ms = 0;
       Serial.print(F("Finish measurement (us): "));
       Serial.println(finish_elapsed_us);
-      showMessage("FINISH", "Sending", "result...");
+      showFinishScreen("SENDING RESULT");
     }
     break;
 

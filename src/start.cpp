@@ -2,6 +2,7 @@
 
 #include "results_manager.h"
 #include "timing_common.h"
+#include "web_server.h"
 
 using namespace Timing;
 
@@ -16,7 +17,6 @@ namespace
     Ready,
     SendingStart,
     WaitingForFinish,
-    Complete,
   };
 
   constexpr uint32_t k_beam_clear_duration_ms = 2000;
@@ -36,17 +36,15 @@ namespace
   bool has_finished_sequence = false;
   ResultsManager results_manager;
 
-  void showLatestResult()
+  void showStartScreen(const char *status)
   {
-    if (!results_manager.hasLatestResult())
-    {
-      showMessage("START", "Ready");
-      return;
-    }
-
-    const CompletedResult &result = results_manager.latestResult();
-    showElapsed(result.elapsed_us, result.start_elapsed_us,
-                result.finish_elapsed_us);
+    const bool has_result = results_manager.hasLatestResultThisSession();
+    const uint32_t latest_elapsed_us =
+        has_result ? results_manager.latestResult().elapsed_us : 0;
+    const uint8_t active_runs =
+        results_manager.hasActiveMeasurement() ? 1 : 0;
+    showGateStatus("START GATE", has_result, latest_elapsed_us, active_runs,
+                   status);
   }
 
   bool peerIsAlive()
@@ -78,7 +76,7 @@ namespace
         packet.sequence == current_sequence)
     {
       state = StartState::WaitingForFinish;
-      showMessage("START", "FINISH OK", "Waiting...");
+      showStartScreen("WAITING FOR FINISH");
     }
     else if (packet_type == PacketType::Finish &&
              ((active_measurement &&
@@ -101,20 +99,29 @@ namespace
       const uint32_t average_us = static_cast<uint32_t>(
           (static_cast<uint64_t>(local_elapsed_us) + finish_elapsed_us) / 2);
 
-      if (!results_manager.completeMeasurement(current_sequence, average_us,
-                                               local_elapsed_us,
-                                               finish_elapsed_us))
+      const CompletionStatus completion =
+          results_manager.completeMeasurement(
+              current_sequence, average_us, local_elapsed_us,
+              finish_elapsed_us);
+      if (completion == CompletionStatus::NotActive)
       {
         Serial.println(F("ERROR: No matching active result to complete."));
         return;
       }
+      if (completion == CompletionStatus::StorageError)
+      {
+        Serial.println(
+            F("ERROR: Result kept in RAM but could not be saved to flash."));
+      }
 
+      logElapsed(average_us, local_elapsed_us, finish_elapsed_us);
       clearBeamEvent();
-      state = StartState::Complete;
+      state = StartState::Ready;
       last_finished_sequence = current_sequence;
       has_finished_sequence = true;
 
-      showLatestResult();
+      showStartScreen(peerIsAlive() ? "READY - BREAK BEAM"
+                                    : "NO FINISH CONNECTION");
     }
   }
 
@@ -126,7 +133,12 @@ void setup()
   setupDisplay();
   setupBeamSensorAndInterrupt();
   setupRadio();
-  showMessage("START", "Waiting", "for beam");
+  if (!results_manager.begin())
+  {
+    Serial.println(F("ERROR: Could not load result history from flash."));
+  }
+  beginWebServer(results_manager);
+  showStartScreen("CLEAR BEAM TO START");
 }
 
 void loop()
@@ -136,6 +148,8 @@ void loop()
   {
     handleStartPacket(packet);
   }
+  handleWebServer();
+
   uint32_t event_micros = 0;
   switch (state)
   {
@@ -151,6 +165,7 @@ void loop()
     if (!beamIsClear())
     {
       state = StartState::WaitingForClearBeam;
+      showStartScreen("CLEAR BEAM TO START");
     }
     else if (static_cast<int32_t>(
                  millis() - beam_clear_since_ms) >=
@@ -158,7 +173,7 @@ void loop()
     {
       clearBeamEvent();
       state = StartState::WaitingForPeer;
-      showMessage("START", "Waiting", "for FINISH");
+      showStartScreen("WAITING FOR FINISH");
     }
     break;
 
@@ -167,11 +182,12 @@ void loop()
     {
       clearBeamEvent();
       state = StartState::WaitingForClearBeam;
+      showStartScreen("CLEAR BEAM TO START");
     }
     else if (peerIsAlive())
     {
       state = StartState::Ready;
-      showMessage("START", "Ready", "Break beam");
+      showStartScreen("READY - BREAK BEAM");
     }
     break;
 
@@ -179,7 +195,7 @@ void loop()
     if (!peerIsAlive())
     {
       state = StartState::WaitingForPeer;
-      showMessage("START", "No FINISH");
+      showStartScreen("NO FINISH CONNECTION");
     }
     else if (takeBeamEvent(event_micros))
     {
@@ -195,14 +211,13 @@ void loop()
       next_start_retry_ms = 0;
       Serial.print(F("Start beam broken, sequence "));
       Serial.println(current_sequence);
-      showMessage("START", "Sending to", "FINISH");
+      showStartScreen("SENDING TO FINISH");
     }
     break;
 
   case StartState::SendingStart:
   // just to reset interrupt flag
   case StartState::WaitingForFinish:
-  case StartState::Complete:
     takeBeamEvent(event_micros);
     break;
   }
