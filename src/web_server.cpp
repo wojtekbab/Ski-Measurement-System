@@ -30,6 +30,7 @@ constexpr char k_index_html[] PROGMEM = R"HTML(
     .footer-actions{display:flex;justify-content:flex-end;margin-top:18px}
     .table-wrap{overflow-x:auto}table{width:100%;border-collapse:collapse}
     th,td{text-align:left;padding:10px;border-bottom:1px solid #e4e9ed;white-space:nowrap}
+    .result-time{font-weight:700}
     th{color:#52616d}.empty{text-align:center;padding:24px;color:#61717e}
     #status{min-height:1.4em}
   </style>
@@ -75,11 +76,14 @@ constexpr char k_index_html[] PROGMEM = R"HTML(
       }
       for(const result of sorted){
         const row=body.insertRow();
-        for(const value of [result.index,formatTime(result.elapsedUs),
+        const values=[result.index,formatTime(result.elapsedUs),
           (result.startUs/1000000).toFixed(3)+" s",
-          (result.finishUs/1000000).toFixed(3)+" s"]){
-          row.insertCell().textContent=value;
-        }
+          (result.finishUs/1000000).toFixed(3)+" s"];
+        values.forEach((value,index)=>{
+          const cell=row.insertCell();
+          if(index===1)cell.className="result-time";
+          cell.textContent=value;
+        });
       }
     }
     async function refresh(){

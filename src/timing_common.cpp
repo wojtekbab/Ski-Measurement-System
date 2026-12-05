@@ -213,15 +213,28 @@ void showGateStatus(const char *gate_name, bool has_result,
   drawGateIndicator(k_beam_indicator_x, beam_ok, gate_indicator_phase);
   display.drawFastHLine(0, 10, 128, SSD1306_WHITE);
 
-  display.setCursor(0, 14);
-  display.print(F("LAST TIME"));
-  display.setTextSize(2);
-  display.setCursor(0, 25);
-  if (has_result) {
+  display.setCursor(0, 17);
+  display.print(F("LAST"));
+  display.setCursor(0, 27);
+  display.print(F("TIME"));
+  if (!has_result || latest_elapsed_us < 99990000UL) {
+    display.setTextSize(3);
+    display.setCursor(29, 17);
+    if (has_result) {
+      display.print(static_cast<double>(latest_elapsed_us) / 1000000.0, 2);
+    } else {
+      display.print(F("--.--"));
+    }
+
+    display.setTextSize(1);
+    display.setCursor(has_result && latest_elapsed_us < 9990000UL ? 103 : 121,
+                      24);
+    display.print(F("s"));
+  } else {
+    display.setTextSize(latest_elapsed_us < 1000000000UL ? 2 : 1);
+    display.setCursor(32, latest_elapsed_us < 1000000000UL ? 25 : 29);
     display.print(static_cast<double>(latest_elapsed_us) / 1000000.0, 2);
     display.print(F(" s"));
-  } else {
-    display.print(F("--.-- s"));
   }
 
   display.drawFastHLine(0, 47, 128, SSD1306_WHITE);
