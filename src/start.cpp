@@ -60,6 +60,28 @@ namespace
                millis() - last_peer_alive_ms) < k_peer_timeout_ms;
   }
 
+  void resetAfterPeerTimeout()
+  {
+    if (results_manager.hasActiveMeasurement())
+    {
+      results_manager.cancelMeasurement(current_sequence);
+      Serial.println(
+          F("WARNING: LoRa link lost; active measurement canceled."));
+    }
+    else
+    {
+      Serial.println(F("WARNING: LoRa link lost; restarting gate sequence."));
+    }
+
+    clearBeamEvent();
+    current_sequence = 0;
+    start_event_micros = 0;
+    beam_clear_since_ms = 0;
+    has_peer_alive = false;
+    state = StartState::WaitingForClearBeam;
+    showStartScreen("LINK LOST");
+  }
+
   void handleStartPacket(const RadioPacket &packet)
   {
     const PacketType packet_type = static_cast<PacketType>(packet.type);
@@ -144,6 +166,11 @@ void setup()
 
 void loop()
 {
+  if (has_peer_alive && !peerIsAlive())
+  {
+    resetAfterPeerTimeout();
+  }
+
   RadioPacket packet{};
   if (receivePacket(packet))
   {
@@ -195,8 +222,7 @@ void loop()
   case StartState::Ready:
     if (!peerIsAlive())
     {
-      state = StartState::WaitingForPeer;
-      showStartScreen("NO LINK");
+      resetAfterPeerTimeout();
     }
     else if (takeBeamEvent(event_micros))
     {

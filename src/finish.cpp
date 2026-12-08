@@ -42,6 +42,25 @@ bool peerIsAlive()
              millis() - last_peer_alive_ms) < k_peer_timeout_ms;
 }
 
+void showFinishScreen(const char *status);
+
+void resetAfterPeerTimeout() {
+  const bool active_run =
+      state == FinishState::Armed || state == FinishState::SendingFinish;
+  Serial.println(active_run
+                     ? F("WARNING: LoRa link lost; active measurement canceled.")
+                     : F("WARNING: LoRa link lost; restarting gate sequence."));
+  clearBeamEvent();
+  current_sequence = 0;
+  start_received_micros = 0;
+  finish_elapsed_us = 0;
+  next_finish_retry_ms = 0;
+  beam_clear_since_ms = 0;
+  has_peer_alive = false;
+  state = FinishState::WaitingForClearBeam;
+  showFinishScreen("LINK LOST");
+}
+
 void showFinishScreen(const char *status) {
   const bool active_runs =
       state == FinishState::Armed || state == FinishState::SendingFinish;
@@ -96,6 +115,10 @@ void setup() {
 }
 
 void loop() {
+  if (has_peer_alive && !peerIsAlive()) {
+    resetAfterPeerTimeout();
+  }
+
   RadioPacket packet{};
   if (receivePacket(packet)) {
     handleFinishPacket(packet);
@@ -136,8 +159,7 @@ void loop() {
 
   case FinishState::WaitingForStart:
     if (!peerIsAlive()) {
-      state = FinishState::WaitingForPeer;
-      showFinishScreen("NO LINK");
+      resetAfterPeerTimeout();
     } else if (!beamIsClear()) {
       clearBeamEvent();
       state = FinishState::WaitingForClearBeam;
@@ -147,9 +169,7 @@ void loop() {
 
   case FinishState::Armed:
     if (!peerIsAlive()) {
-      clearBeamEvent();
-      state = FinishState::WaitingForPeer;
-      showFinishScreen("NO LINK");
+      resetAfterPeerTimeout();
     } else if (takeBeamEvent(event_micros)) {
       finish_elapsed_us = event_micros - start_received_micros;
       state = FinishState::SendingFinish;
@@ -163,9 +183,7 @@ void loop() {
   case FinishState::SendingFinish:
     takeBeamEvent(event_micros);
     if (!peerIsAlive()) {
-      clearBeamEvent();
-      state = FinishState::WaitingForPeer;
-      showFinishScreen("NO LINK");
+      resetAfterPeerTimeout();
     } else if (static_cast<int32_t>(
                    millis() - next_finish_retry_ms) >= 0) {
       sendPacket(PacketType::Finish, current_sequence, finish_elapsed_us);

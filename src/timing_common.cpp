@@ -217,7 +217,14 @@ void showGateStatus(const char *gate_name, bool has_result,
   display.print(F("LAST"));
   display.setCursor(0, 27);
   display.print(F("TIME"));
-  if (!has_result || latest_elapsed_us < 99990000UL) {
+  const uint32_t centiseconds = has_result
+                                    ? static_cast<uint32_t>(
+                                          (static_cast<uint64_t>(
+                                               latest_elapsed_us) +
+                                           5000) /
+                                          10000)
+                                    : 0;
+  if (!has_result || centiseconds < 6000) {
     display.setTextSize(3);
     display.setCursor(29, 17);
     if (has_result) {
@@ -227,14 +234,28 @@ void showGateStatus(const char *gate_name, bool has_result,
     }
 
     display.setTextSize(1);
-    display.setCursor(has_result && latest_elapsed_us < 9990000UL ? 103 : 121,
-                      24);
+    display.setCursor(121, 38);
     display.print(F("s"));
   } else {
-    display.setTextSize(latest_elapsed_us < 1000000000UL ? 2 : 1);
-    display.setCursor(32, latest_elapsed_us < 1000000000UL ? 25 : 29);
-    display.print(static_cast<double>(latest_elapsed_us) / 1000000.0, 2);
-    display.print(F(" s"));
+    const uint32_t total_seconds = centiseconds / 100;
+    const uint32_t minutes = total_seconds / 60;
+    const uint8_t seconds = static_cast<uint8_t>(total_seconds % 60);
+    const uint8_t fractional = static_cast<uint8_t>(centiseconds % 100);
+    const int16_t text_width = minutes < 10 ? 84 : 96;
+
+    display.setTextSize(2);
+    display.setCursor(29 + (99 - text_width) / 2, 20);
+    display.print(minutes);
+    display.print(':');
+    if (seconds < 10) {
+      display.print('0');
+    }
+    display.print(static_cast<unsigned int>(seconds));
+    display.print('.');
+    if (fractional < 10) {
+      display.print('0');
+    }
+    display.print(static_cast<unsigned int>(fractional));
   }
 
   display.drawFastHLine(0, 47, 128, SSD1306_WHITE);

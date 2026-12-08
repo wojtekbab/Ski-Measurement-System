@@ -30,7 +30,9 @@ constexpr char k_index_html[] PROGMEM = R"HTML(
     .footer-actions{display:flex;justify-content:flex-end;margin-top:18px}
     .table-wrap{overflow-x:auto}table{width:100%;border-collapse:collapse}
     th,td{text-align:left;padding:10px;border-bottom:1px solid #e4e9ed;white-space:nowrap}
-    .result-time{font-weight:700}
+    .result-time{font-weight:700;font-size:1.05em}
+    .debug-heading{color:#87939d;font-size:.85em;font-weight:500}
+    .debug-time{color:#71808b;font-size:.88em}
     th{color:#52616d}.empty{text-align:center;padding:24px;color:#61717e}
     #status{min-height:1.4em}
   </style>
@@ -50,7 +52,7 @@ constexpr char k_index_html[] PROGMEM = R"HTML(
     <p id="count" class="muted"></p>
     <div class="table-wrap">
       <table>
-        <thead><tr><th>#</th><th>Time</th><th>Start</th><th>Finish</th></tr></thead>
+        <thead><tr><th>#</th><th>Time</th><th class="debug-heading">Start (debug)</th><th class="debug-heading">Finish (debug)</th></tr></thead>
         <tbody id="results"></tbody>
       </table>
     </div>
@@ -61,7 +63,15 @@ constexpr char k_index_html[] PROGMEM = R"HTML(
   <script>
     let records=[];
     let sortMode="time";
-    const formatTime=us=>(us/1000000).toFixed(2)+" s";
+    const formatTime=us=>{
+      const centiseconds=Math.round(us/10000);
+      const totalSeconds=Math.floor(centiseconds/100);
+      if(totalSeconds<60)return (centiseconds/100).toFixed(2)+" s";
+      const minutes=Math.floor(totalSeconds/60);
+      const seconds=String(totalSeconds%60).padStart(2,"0");
+      const fraction=String(centiseconds%100).padStart(2,"0");
+      return minutes+":"+seconds+"."+fraction;
+    };
     function render(){
       const sorted=[...records].sort((a,b)=>sortMode==="time"
         ? a.elapsedUs-b.elapsedUs || b.index-a.index
@@ -82,6 +92,7 @@ constexpr char k_index_html[] PROGMEM = R"HTML(
         values.forEach((value,index)=>{
           const cell=row.insertCell();
           if(index===1)cell.className="result-time";
+          else if(index>1)cell.className="debug-time";
           cell.textContent=value;
         });
       }

@@ -74,6 +74,13 @@ void ResultsManager::beginMeasurement(uint32_t sequence) {
   has_active_measurement_ = true;
 }
 
+void ResultsManager::cancelMeasurement(uint32_t sequence) {
+  if (isMeasurementActive(sequence)) {
+    active_sequence_ = 0;
+    has_active_measurement_ = false;
+  }
+}
+
 CompletionStatus ResultsManager::completeMeasurement(
     uint32_t sequence, uint32_t elapsed_us, uint32_t start_elapsed_us,
     uint32_t finish_elapsed_us) {

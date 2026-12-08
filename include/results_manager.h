@@ -24,6 +24,7 @@ class ResultsManager {
  public:
   bool begin();
   void beginMeasurement(uint32_t sequence);
+  void cancelMeasurement(uint32_t sequence);
   CompletionStatus completeMeasurement(uint32_t sequence, uint32_t elapsed_us,
                                        uint32_t start_elapsed_us,
                                        uint32_t finish_elapsed_us);
