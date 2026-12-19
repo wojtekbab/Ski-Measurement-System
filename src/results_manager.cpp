@@ -71,12 +71,14 @@ bool ResultsManager::begin() {
 
 void ResultsManager::beginMeasurement(uint32_t sequence) {
   active_sequence_ = sequence;
+  active_index_ = next_index_ == 0 ? 1 : next_index_;
   has_active_measurement_ = true;
 }
 
 void ResultsManager::cancelMeasurement(uint32_t sequence) {
   if (isMeasurementActive(sequence)) {
     active_sequence_ = 0;
+    active_index_ = 0;
     has_active_measurement_ = false;
   }
 }
@@ -88,11 +90,7 @@ CompletionStatus ResultsManager::completeMeasurement(
     return CompletionStatus::NotActive;
   }
 
-  if (next_index_ == 0) {
-    next_index_ = 1;
-  }
-
-  const CompletedResult result{next_index_, elapsed_us, start_elapsed_us,
+  const CompletedResult result{active_index_, elapsed_us, start_elapsed_us,
                                finish_elapsed_us};
   if (result_count_ == k_max_results) {
     for (size_t i = 1; i < result_count_; ++i) {
@@ -101,8 +99,13 @@ CompletionStatus ResultsManager::completeMeasurement(
     --result_count_;
   }
   results_[result_count_++] = result;
-  ++next_index_;
+  next_index_ = active_index_ + 1;
+  if (next_index_ == 0) {
+    next_index_ = 1;
+  }
   has_active_measurement_ = false;
+  active_sequence_ = 0;
+  active_index_ = 0;
   has_session_result_ = true;
 
   if (!persistHistory(results_, result_count_, next_index_)) {
@@ -124,6 +127,14 @@ bool ResultsManager::hasActiveMeasurement() const {
 
 uint32_t ResultsManager::activeSequence() const {
   return active_sequence_;
+}
+
+uint32_t ResultsManager::activeIndex() const {
+  return active_index_;
+}
+
+uint32_t ResultsManager::nextIndex() const {
+  return next_index_;
 }
 
 bool ResultsManager::hasLatestResult() const {
@@ -151,9 +162,12 @@ bool ResultsManager::clearHistory() {
     storage_healthy_ = false;
     return false;
   }
-
   result_count_ = 0;
   next_index_ = 1;
+  if (!has_active_measurement_) {
+    active_sequence_ = 0;
+    active_index_ = 0;
+  }
   has_session_result_ = false;
   storage_healthy_ = true;
   return true;

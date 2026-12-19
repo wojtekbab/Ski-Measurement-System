@@ -37,7 +37,8 @@ void showMessage(const char *line1, const char *line2 = nullptr,
 void logElapsed(uint32_t average_us, uint32_t start_us, uint32_t finish_us);
 void showGateStatus(const char *gate_name, bool has_result,
                     uint32_t latest_elapsed_us, uint8_t active_runs,
-                    bool link_ok, bool beam_ok, const char *status);
+                    bool link_ok, bool beam_ok, const char *status,
+                    const char *info = nullptr);
 void updateGateStatusIndicators(bool link_ok, bool beam_ok);
 
 }  // namespace Timing

@@ -77,7 +77,7 @@ void showFinishScreen(const char *status) {
   const bool active_runs =
       state == FinishState::Armed || state == FinishState::SendingFinish;
   const bool beam_ok = beamIsClear() || active_runs;
-  showGateStatus("FINISH GATE", has_finished_measurement,
+  showGateStatus("FINISH", has_finished_measurement,
                  last_finished_elapsed_us, active_runs ? 1 : 0,
                  peerIsAlive(), beam_ok, status);
 }

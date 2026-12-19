@@ -35,19 +35,27 @@ namespace
   uint32_t last_finished_sequence = 0;
   bool has_finished_sequence = false;
   ResultsManager results_manager;
+  const char *current_start_status = "CLEAR BEAM";
 
   bool peerIsAlive();
 
   void showStartScreen(const char *status)
   {
+    current_start_status = status;
     const bool has_result = results_manager.hasLatestResultThisSession();
     const uint32_t latest_elapsed_us =
         has_result ? results_manager.latestResult().elapsed_us : 0;
     const uint8_t active_runs =
         results_manager.hasActiveMeasurement() ? 1 : 0;
     const bool beam_ok = beamIsClear() || active_runs > 0;
-    showGateStatus("START GATE", has_result, latest_elapsed_us, active_runs,
-                   peerIsAlive(), beam_ok, status);
+    char info_status[24];
+    const uint32_t info_index = active_runs
+                                    ? results_manager.activeIndex()
+                                    : results_manager.nextIndex();
+    snprintf(info_status, sizeof(info_status), "%c:%lu",
+             active_runs ? 'R' : 'I', static_cast<unsigned long>(info_index));
+    showGateStatus("START", has_result, latest_elapsed_us, active_runs,
+                   peerIsAlive(), beam_ok, status, info_status);
   }
 
   bool peerIsAlive()
@@ -188,7 +196,14 @@ void loop()
   {
     handleStartPacket(packet);
   }
+  const size_t result_count_before_web = results_manager.resultCount();
+  const uint32_t next_index_before_web = results_manager.nextIndex();
   handleWebServer();
+  if (results_manager.resultCount() != result_count_before_web ||
+      results_manager.nextIndex() != next_index_before_web)
+  {
+    showStartScreen(current_start_status);
+  }
 
   uint32_t event_micros = 0;
   switch (state)

@@ -31,6 +31,8 @@ class ResultsManager {
   bool isMeasurementActive(uint32_t sequence) const;
   bool hasActiveMeasurement() const;
   uint32_t activeSequence() const;
+  uint32_t activeIndex() const;
+  uint32_t nextIndex() const;
   bool hasLatestResult() const;
   bool hasLatestResultThisSession() const;
   const CompletedResult &latestResult() const;
@@ -45,6 +47,7 @@ class ResultsManager {
 
   bool has_active_measurement_ = false;
   uint32_t active_sequence_ = 0;
+  uint32_t active_index_ = 0;
   bool has_session_result_ = false;
   bool storage_healthy_ = true;
   uint32_t next_index_ = 1;
