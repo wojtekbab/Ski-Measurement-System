@@ -279,6 +279,8 @@ void loop()
   updateGateStatusIndicators(peerIsAlive(),
                              beamIsClear() ||
                                  results_manager.hasActiveMeasurement());
+  updateWebStatus(current_start_status, peerIsAlive(),
+                  beamIsClear() || results_manager.hasActiveMeasurement());
 
   if (state == StartState::SendingStart &&
       static_cast<int32_t>(millis() - next_start_retry_ms) >= 0)

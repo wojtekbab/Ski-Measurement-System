@@ -6,7 +6,7 @@ A two-gate ski timing setup: break the START beam to begin a run and the FINISH 
 
 - **Simple start and finish:** The START gate begins the run; the FINISH gate ends it.
 - **Clear status on both gates:** The displays show when the system is ready, running, or waiting for a clear beam or radio link.
-- **Saved results:** START stores up to 100 completed runs. The local results page lets you sort them fastest-first or newest-first.
+- **Saved results and live status:** START stores up to 100 completed runs. The local results page mirrors the START display status, link and beam indicators, latest time, and current or next run number. It also lets you sort saved runs fastest-first or newest-first.
 - **Battery status:** The battery voltage indicators help you check the gates before a session.
 
 1. Place the gates at the start and finish, align the beam sensors, and switch on both units.
