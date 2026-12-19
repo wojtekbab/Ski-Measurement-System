@@ -60,6 +60,18 @@ namespace
                millis() - last_peer_alive_ms) < k_peer_timeout_ms;
   }
 
+  bool shouldSendAlive()
+  {
+    if (state == StartState::SendingStart ||
+        state == StartState::WaitingForFinish)
+    {
+      return true;
+    }
+    return beamIsClear() &&
+           (state == StartState::WaitingForPeer ||
+            state == StartState::Ready);
+  }
+
   void resetAfterPeerTimeout()
   {
     if (results_manager.hasActiveMeasurement())
@@ -262,7 +274,10 @@ void loop()
 
   if (static_cast<int32_t>(millis() - next_alive_send_ms) >= 0)
   {
-    sendPacket(PacketType::Alive, 0);
+    if (shouldSendAlive())
+    {
+      sendPacket(PacketType::Alive, 0);
+    }
     next_alive_send_ms = millis() + k_alive_interval_ms;
   }
 }

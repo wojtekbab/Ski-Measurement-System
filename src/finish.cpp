@@ -42,6 +42,18 @@ bool peerIsAlive()
              millis() - last_peer_alive_ms) < k_peer_timeout_ms;
 }
 
+bool shouldSendAlive()
+{
+  if (state == FinishState::Armed ||
+      state == FinishState::SendingFinish)
+  {
+    return true;
+  }
+  return beamIsClear() &&
+         (state == FinishState::WaitingForPeer ||
+          state == FinishState::WaitingForStart);
+}
+
 void showFinishScreen(const char *status);
 
 void resetAfterPeerTimeout() {
@@ -199,7 +211,9 @@ void loop() {
           state == FinishState::SendingFinish);
 
   if (static_cast<int32_t>(millis() - next_alive_send_ms) >= 0) {
-    sendPacket(PacketType::Alive, 0);
+    if (shouldSendAlive()) {
+      sendPacket(PacketType::Alive, 0);
+    }
     next_alive_send_ms = millis() + k_alive_interval_ms;
   }
 }
