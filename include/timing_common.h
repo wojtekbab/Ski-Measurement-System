@@ -5,7 +5,10 @@
 namespace Timing {
 
 constexpr uint32_t k_retry_interval_ms = 300;
+constexpr uint32_t k_beam_clear_duration_ms = 1000;
 constexpr uint8_t k_packet_magic = 0xA7;
+constexpr uint8_t k_status_beam_clear = 1 << 0;
+constexpr uint8_t k_status_ready = 1 << 1;
 
 enum class PacketType : uint8_t {
   Alive = 1,
@@ -18,11 +21,12 @@ enum class PacketType : uint8_t {
 struct __attribute__((packed)) RadioPacket {
   uint8_t magic;
   uint8_t type;
+  uint8_t status_flags;
   uint32_t sequence;
   uint32_t elapsed_us;
 };
 
-static_assert(sizeof(RadioPacket) == 10, "Unexpected radio packet layout.");
+static_assert(sizeof(RadioPacket) == 11, "Unexpected radio packet layout.");
 
 void setupDisplay();
 void setupBeamSensorAndInterrupt();
@@ -30,8 +34,10 @@ bool beamIsClear();
 void clearBeamEvent();
 void setupRadio();
 bool takeBeamEvent(uint32_t &event_micros);
-bool sendPacket(PacketType type, uint32_t sequence, uint32_t elapsed_us = 0);
+bool sendPacket(PacketType type, uint32_t sequence, uint32_t elapsed_us = 0,
+                uint8_t status_flags = 0);
 bool receivePacket(RadioPacket &packet);
+uint32_t randomizedAliveIntervalMs();
 void showMessage(const char *line1, const char *line2 = nullptr,
                  const char *line3 = nullptr);
 void logElapsed(uint32_t average_us, uint32_t start_us, uint32_t finish_us);

@@ -5,6 +5,7 @@
 #include <LoRa.h>
 #include <SPI.h>
 #include <Wire.h>
+#include <esp_system.h>
 
 namespace Timing {
 namespace {
@@ -88,6 +89,13 @@ void setupRadio() {
   LoRa.enableCrc();
 }
 
+uint32_t randomizedAliveIntervalMs() {
+  constexpr uint32_t k_base_interval_ms = 2000;
+  constexpr uint32_t k_jitter_ms = 250;
+  return k_base_interval_ms - k_jitter_ms +
+         esp_random() % (2 * k_jitter_ms + 1);
+}
+
 bool takeBeamEvent(uint32_t &event_micros) {
   noInterrupts();
   const bool pending = beam_event_pending;
@@ -99,9 +107,10 @@ bool takeBeamEvent(uint32_t &event_micros) {
   return pending;
 }
 
-bool sendPacket(PacketType type, uint32_t sequence, uint32_t elapsed_us) {
-  const RadioPacket packet{k_packet_magic, static_cast<uint8_t>(type), sequence,
-                           elapsed_us};
+bool sendPacket(PacketType type, uint32_t sequence, uint32_t elapsed_us,
+                uint8_t status_flags) {
+  const RadioPacket packet{k_packet_magic, static_cast<uint8_t>(type),
+                           status_flags, sequence, elapsed_us};
   if (!LoRa.beginPacket()) {
     Serial.println(F("ERROR: LoRa packet could not be started."));
     return false;
@@ -140,6 +149,11 @@ bool receivePacket(RadioPacket &packet) {
 
   if (packet.magic != k_packet_magic) {
     Serial.println(F("WARNING: Ignored packet with invalid marker."));
+    return false;
+  }
+  if (packet.type < static_cast<uint8_t>(PacketType::Alive) ||
+      packet.type > static_cast<uint8_t>(PacketType::FinishAck)) {
+    Serial.println(F("WARNING: Ignored packet with unknown type."));
     return false;
   }
   return true;

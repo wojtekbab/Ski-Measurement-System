@@ -19,8 +19,6 @@ namespace
     WaitingForFinish,
   };
 
-  constexpr uint32_t k_beam_clear_duration_ms = 2000;
-  constexpr uint32_t k_alive_interval_ms = 2000;
   constexpr uint32_t k_peer_timeout_ms = 5000;
 
   StartState state = StartState::WaitingForClearBeam;
@@ -32,12 +30,52 @@ namespace
   uint32_t next_alive_send_ms = 0;
   uint32_t last_peer_alive_ms = 0;
   bool has_peer_alive = false;
+  bool has_peer_status = false;
+  bool peer_beam_clear = false;
+  bool peer_ready = false;
   uint32_t last_finished_sequence = 0;
   bool has_finished_sequence = false;
   ResultsManager results_manager;
   const char *current_start_status = "CLEAR BEAM";
 
   bool peerIsAlive();
+
+  bool peerIsReady()
+  {
+    return peerIsAlive() && peer_ready;
+  }
+
+  uint8_t localStatusFlags()
+  {
+    uint8_t flags = 0;
+    if (beamIsClear())
+    {
+      flags |= k_status_beam_clear;
+    }
+    if (beamIsClear() &&
+        (state == StartState::WaitingForPeer || state == StartState::Ready))
+    {
+      flags |= k_status_ready;
+    }
+    return flags;
+  }
+
+  const char *peerStatusText()
+  {
+    if (!peerIsAlive())
+    {
+      return "LINK WAIT";
+    }
+    if (!peer_beam_clear)
+    {
+      return "FINISH CLEAR BEAM";
+    }
+    if (!peer_ready)
+    {
+      return "FINISH NOT READY";
+    }
+    return "READY FOR MEASURE";
+  }
 
   void showStartScreen(const char *status)
   {
@@ -68,18 +106,6 @@ namespace
                millis() - last_peer_alive_ms) < k_peer_timeout_ms;
   }
 
-  bool shouldSendAlive()
-  {
-    if (state == StartState::SendingStart ||
-        state == StartState::WaitingForFinish)
-    {
-      return true;
-    }
-    return beamIsClear() &&
-           (state == StartState::WaitingForPeer ||
-            state == StartState::Ready);
-  }
-
   void resetAfterPeerTimeout()
   {
     if (results_manager.hasActiveMeasurement())
@@ -98,6 +124,9 @@ namespace
     start_event_micros = 0;
     beam_clear_since_ms = 0;
     has_peer_alive = false;
+    has_peer_status = false;
+    peer_beam_clear = false;
+    peer_ready = false;
     state = StartState::WaitingForClearBeam;
     showStartScreen("LINK LOST");
   }
@@ -105,12 +134,27 @@ namespace
   void handleStartPacket(const RadioPacket &packet)
   {
     const PacketType packet_type = static_cast<PacketType>(packet.type);
+    last_peer_alive_ms = millis();
+    has_peer_alive = true;
+
     if (packet_type == PacketType::Alive)
     {
-      last_peer_alive_ms = millis();
-      has_peer_alive = true;
+      const bool status_changed =
+          !has_peer_status ||
+          peer_beam_clear !=
+              ((packet.status_flags & k_status_beam_clear) != 0) ||
+          peer_ready != ((packet.status_flags & k_status_ready) != 0);
+      has_peer_status = true;
+      peer_beam_clear = (packet.status_flags & k_status_beam_clear) != 0;
+      peer_ready = (packet.status_flags & k_status_ready) != 0;
+      if (status_changed &&
+          (state == StartState::WaitingForPeer || state == StartState::Ready))
+      {
+        showStartScreen(peerStatusText());
+      }
       return;
     }
+    peer_ready = false;
 
     const bool active_measurement =
         (state == StartState::SendingStart ||
@@ -152,11 +196,11 @@ namespace
         sendPacket(PacketType::FinishAck, packet.sequence, average_us);
         logElapsed(average_us, local_elapsed_us, finish_elapsed_us);
         clearBeamEvent();
-        state = StartState::Ready;
+        state = peerIsReady() ? StartState::Ready : StartState::WaitingForPeer;
         last_finished_sequence = current_sequence;
         has_finished_sequence = true;
 
-        showStartScreen(peerIsAlive() ? "READY" : "NO LINK");
+        showStartScreen(state == StartState::Ready ? "READY" : peerStatusText());
       }
       else if (has_finished_sequence &&
                packet.sequence == last_finished_sequence &&
@@ -176,6 +220,7 @@ void setup()
   setupDisplay();
   setupBeamSensorAndInterrupt();
   setupRadio();
+  next_alive_send_ms = millis() + randomizedAliveIntervalMs();
   if (!results_manager.begin())
   {
     Serial.println(F("ERROR: Could not load result history from flash."));
@@ -228,7 +273,7 @@ void loop()
     {
       clearBeamEvent();
       state = StartState::WaitingForPeer;
-      showStartScreen("LINK WAIT");
+      showStartScreen(peerStatusText());
     }
     break;
 
@@ -239,10 +284,10 @@ void loop()
       state = StartState::WaitingForClearBeam;
       showStartScreen("CLEAR BEAM");
     }
-    else if (peerIsAlive())
+    else if (peerIsReady())
     {
       state = StartState::Ready;
-      showStartScreen("READY");
+      showStartScreen("READY FOR MEASURE");
     }
     break;
 
@@ -250,6 +295,11 @@ void loop()
     if (!peerIsAlive())
     {
       resetAfterPeerTimeout();
+    }
+    else if (!peerIsReady())
+    {
+      state = StartState::WaitingForPeer;
+      showStartScreen(peerStatusText());
     }
     else if (takeBeamEvent(event_micros))
     {
@@ -291,10 +341,7 @@ void loop()
 
   if (static_cast<int32_t>(millis() - next_alive_send_ms) >= 0)
   {
-    if (shouldSendAlive())
-    {
-      sendPacket(PacketType::Alive, 0);
-    }
-    next_alive_send_ms = millis() + k_alive_interval_ms;
+    sendPacket(PacketType::Alive, 0, 0, localStatusFlags());
+    next_alive_send_ms = millis() + randomizedAliveIntervalMs();
   }
 }
