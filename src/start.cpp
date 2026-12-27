@@ -1,4 +1,5 @@
 #include <Arduino.h>
+#include <string.h>
 
 #include "results_manager.h"
 #include "timing_common.h"
@@ -28,11 +29,14 @@ namespace
   uint32_t beam_clear_since_ms = 0;
   uint32_t next_start_retry_ms = 0;
   uint32_t next_alive_send_ms = 0;
+  uint32_t next_status_refresh_ms = 0;
   uint32_t last_peer_alive_ms = 0;
   bool has_peer_alive = false;
+  bool has_seen_peer = false;
   bool has_peer_status = false;
   bool peer_beam_clear = false;
   bool peer_ready = false;
+  bool peer_link_ok = false;
   uint32_t last_finished_sequence = 0;
   bool has_finished_sequence = false;
   ResultsManager results_manager;
@@ -42,7 +46,7 @@ namespace
 
   bool peerIsReady()
   {
-    return peerIsAlive() && peer_ready;
+    return peerIsAlive() && peer_link_ok && peer_ready;
   }
 
   uint8_t localStatusFlags()
@@ -57,6 +61,10 @@ namespace
     {
       flags |= k_status_ready;
     }
+    if (peerIsAlive())
+    {
+      flags |= k_status_peer_link;
+    }
     return flags;
   }
 
@@ -64,7 +72,11 @@ namespace
   {
     if (!peerIsAlive())
     {
-      return "LINK WAIT";
+      return has_seen_peer ? "LINK LOST" : "LINK WAIT";
+    }
+    if (!peer_link_ok)
+    {
+      return "FINISH NO LINK";
     }
     if (!peer_beam_clear)
     {
@@ -96,6 +108,46 @@ namespace
                    peerIsAlive(), beam_ok, status, info_status);
   }
 
+  const char *startStatusForCurrentState()
+  {
+    if (has_seen_peer && !peerIsAlive())
+    {
+      return "LINK LOST";
+    }
+
+    switch (state)
+    {
+    case StartState::WaitingForClearBeam:
+      return beamIsClear() ? "CHECKING BEAM" : "CLEAR BEAM";
+    case StartState::TimingClearBeam:
+      return "CHECKING BEAM";
+    case StartState::WaitingForPeer:
+    case StartState::Ready:
+      return peerStatusText();
+    case StartState::SendingStart:
+      return "SENDING START";
+    case StartState::WaitingForFinish:
+      return "RUNNING";
+    }
+    return "CLEAR BEAM";
+  }
+
+  void refreshStartScreenStatus()
+  {
+    const uint32_t now = millis();
+    if (static_cast<int32_t>(now - next_status_refresh_ms) < 0)
+    {
+      return;
+    }
+    next_status_refresh_ms = now + k_status_refresh_interval_ms;
+
+    const char *status = startStatusForCurrentState();
+    if (strcmp(status, current_start_status) != 0)
+    {
+      showStartScreen(status);
+    }
+  }
+
   bool peerIsAlive()
   {
     if (!has_peer_alive)
@@ -108,7 +160,8 @@ namespace
 
   void resetAfterPeerTimeout()
   {
-    if (results_manager.hasActiveMeasurement())
+    const bool active_measurement = results_manager.hasActiveMeasurement();
+    if (active_measurement)
     {
       results_manager.cancelMeasurement(current_sequence);
       Serial.println(
@@ -116,24 +169,34 @@ namespace
     }
     else
     {
-      Serial.println(F("WARNING: LoRa link lost; restarting gate sequence."));
+      Serial.println(F("WARNING: LoRa link lost; waiting for connection."));
     }
 
     clearBeamEvent();
-    current_sequence = 0;
-    start_event_micros = 0;
-    beam_clear_since_ms = 0;
+    if (active_measurement)
+    {
+      current_sequence = 0;
+      start_event_micros = 0;
+      beam_clear_since_ms = 0;
+      state = StartState::WaitingForClearBeam;
+    }
+    else if (state == StartState::Ready)
+    {
+      state = StartState::WaitingForPeer;
+    }
     has_peer_alive = false;
     has_peer_status = false;
     peer_beam_clear = false;
     peer_ready = false;
-    state = StartState::WaitingForClearBeam;
+    peer_link_ok = false;
     showStartScreen("LINK LOST");
   }
 
   void handleStartPacket(const RadioPacket &packet)
   {
     const PacketType packet_type = static_cast<PacketType>(packet.type);
+    has_seen_peer = true;
+    const bool link_was_alive = peerIsAlive();
     last_peer_alive_ms = millis();
     has_peer_alive = true;
 
@@ -143,11 +206,21 @@ namespace
           !has_peer_status ||
           peer_beam_clear !=
               ((packet.status_flags & k_status_beam_clear) != 0) ||
-          peer_ready != ((packet.status_flags & k_status_ready) != 0);
+          peer_ready != ((packet.status_flags & k_status_ready) != 0) ||
+          peer_link_ok != ((packet.status_flags & k_status_peer_link) != 0);
       has_peer_status = true;
       peer_beam_clear = (packet.status_flags & k_status_beam_clear) != 0;
       peer_ready = (packet.status_flags & k_status_ready) != 0;
-      if (status_changed &&
+      peer_link_ok = (packet.status_flags & k_status_peer_link) != 0;
+      if (!link_was_alive &&
+          (state == StartState::WaitingForClearBeam ||
+           state == StartState::TimingClearBeam))
+      {
+        showStartScreen(state == StartState::TimingClearBeam
+                            ? "CHECKING BEAM"
+                            : "CLEAR BEAM");
+      }
+      else if (status_changed &&
           (state == StartState::WaitingForPeer || state == StartState::Ready))
       {
         showStartScreen(peerStatusText());
@@ -221,6 +294,7 @@ void setup()
   setupBeamSensorAndInterrupt();
   setupRadio();
   next_alive_send_ms = millis() + randomizedAliveIntervalMs();
+  next_status_refresh_ms = millis() + k_status_refresh_interval_ms;
   if (!results_manager.begin())
   {
     Serial.println(F("ERROR: Could not load result history from flash."));
@@ -344,4 +418,6 @@ void loop()
     sendPacket(PacketType::Alive, 0, 0, localStatusFlags());
     next_alive_send_ms = millis() + randomizedAliveIntervalMs();
   }
+
+  refreshStartScreenStatus();
 }

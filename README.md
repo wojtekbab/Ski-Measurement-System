@@ -22,7 +22,7 @@ The START gate provides the `SkiTimer` Wi-Fi network for browsing results. Conne
 ## If something goes wrong
 
 - **CLEAR BEAM:** Check that nothing blocks the sensor path and that the sensors are aligned. Both gates need a clear beam for 1 second before they are ready.
-- **NO LINK / LINK LOST:** Check that both gates are switched on and within radio range. Both gates send periodic status packets even when a beam is blocked, so the other gate can distinguish a lost link from a gate that is alive but not ready. If one gate stops sending packets for 5 seconds, the other reports `LINK LOST` and cancels its active run; cancelled runs are not saved. If the gates do not return to ready after the connection is restored, restart both units.
+- **NO LINK / LINK LOST:** Check that both gates are switched on and within radio range. Both gates send periodic status packets even when a beam is blocked, so the other gate can distinguish a lost link from a gate that is alive but not ready. `START NO LINK` or `FINISH NO LINK` means the other gate is reporting that it cannot hear this gate. If one gate stops sending packets for 5 seconds, the other reports `LINK LOST` and cancels its active run; cancelled runs are not saved. When idle, loss of radio does not reset local beam-clear qualification. After the link returns, wait for both gates to report ready.
 - **Storage error on the results page:** New results may not be saved permanently and could be lost if START restarts.
 - **Cannot open the results page:** Connect to the `SkiTimer` Wi-Fi network and use `http://192.168.4.1`.
 - **Low battery:** Check the voltage indicator and recharge the 18650 battery using its charging module.
