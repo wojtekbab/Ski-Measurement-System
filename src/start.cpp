@@ -20,7 +20,8 @@ namespace
     WaitingForFinish,
   };
 
-  constexpr uint32_t k_peer_timeout_ms = 5000;
+  constexpr uint32_t k_peer_timeout_ms = 8000;
+  constexpr uint32_t k_start_ack_timeout_ms = 4000;
 
   StartState state = StartState::WaitingForClearBeam;
   uint32_t next_sequence = 0;
@@ -28,8 +29,10 @@ namespace
   uint32_t start_event_micros = 0;
   uint32_t beam_clear_since_ms = 0;
   uint32_t next_start_retry_ms = 0;
+  uint32_t start_attempt_started_ms = 0;
   uint32_t next_alive_send_ms = 0;
   uint32_t next_status_refresh_ms = 0;
+  uint32_t run_confirmed_ms = 0;
   uint32_t last_peer_alive_ms = 0;
   bool has_peer_alive = false;
   bool has_seen_peer = false;
@@ -37,6 +40,9 @@ namespace
   bool peer_beam_clear = false;
   bool peer_ready = false;
   bool peer_link_ok = false;
+  bool peer_run_active = false;
+  uint32_t peer_run_sequence = 0;
+  uint8_t peer_run_mismatch_count = 0;
   uint32_t last_finished_sequence = 0;
   bool has_finished_sequence = false;
   ResultsManager results_manager;
@@ -47,6 +53,18 @@ namespace
   bool peerIsReady()
   {
     return peerIsAlive() && peer_link_ok && peer_ready;
+  }
+
+  bool localRunIsActive()
+  {
+    return results_manager.hasActiveMeasurement() &&
+           (state == StartState::SendingStart ||
+            state == StartState::WaitingForFinish);
+  }
+
+  uint32_t localRunSequence()
+  {
+    return localRunIsActive() ? current_sequence : 0;
   }
 
   uint8_t localStatusFlags()
@@ -64,6 +82,10 @@ namespace
     if (peerIsAlive())
     {
       flags |= k_status_peer_link;
+    }
+    if (localRunIsActive())
+    {
+      flags |= k_status_run_active;
     }
     return flags;
   }
@@ -177,6 +199,7 @@ namespace
     {
       current_sequence = 0;
       start_event_micros = 0;
+      start_attempt_started_ms = 0;
       beam_clear_since_ms = 0;
       state = StartState::WaitingForClearBeam;
     }
@@ -189,7 +212,25 @@ namespace
     peer_beam_clear = false;
     peer_ready = false;
     peer_link_ok = false;
+    peer_run_active = false;
+    peer_run_sequence = 0;
+    peer_run_mismatch_count = 0;
     showStartScreen("LINK LOST");
+  }
+
+  void resetAfterPeerRunMismatch()
+  {
+    results_manager.cancelMeasurement(current_sequence);
+    Serial.println(F("WARNING: FINISH run state mismatch; measurement canceled."));
+    clearBeamEvent();
+    current_sequence = 0;
+    start_event_micros = 0;
+    start_attempt_started_ms = 0;
+    beam_clear_since_ms = 0;
+    run_confirmed_ms = 0;
+    peer_run_mismatch_count = 0;
+    state = StartState::WaitingForClearBeam;
+    showStartScreen("RUN SYNC LOST");
   }
 
   void handleStartPacket(const RadioPacket &packet)
@@ -207,11 +248,35 @@ namespace
           peer_beam_clear !=
               ((packet.status_flags & k_status_beam_clear) != 0) ||
           peer_ready != ((packet.status_flags & k_status_ready) != 0) ||
-          peer_link_ok != ((packet.status_flags & k_status_peer_link) != 0);
+          peer_link_ok != ((packet.status_flags & k_status_peer_link) != 0) ||
+          peer_run_active !=
+              ((packet.status_flags & k_status_run_active) != 0) ||
+          peer_run_sequence != packet.sequence;
       has_peer_status = true;
       peer_beam_clear = (packet.status_flags & k_status_beam_clear) != 0;
       peer_ready = (packet.status_flags & k_status_ready) != 0;
       peer_link_ok = (packet.status_flags & k_status_peer_link) != 0;
+      peer_run_active =
+          (packet.status_flags & k_status_run_active) != 0;
+      peer_run_sequence = packet.sequence;
+      if (state == StartState::WaitingForFinish &&
+          localRunIsActive() &&
+          static_cast<int32_t>(millis() - run_confirmed_ms) >=
+              static_cast<int32_t>(k_run_sync_grace_ms))
+      {
+        if (!peer_run_active || peer_run_sequence != current_sequence)
+        {
+          if (++peer_run_mismatch_count >= k_run_sync_mismatch_limit)
+          {
+            resetAfterPeerRunMismatch();
+            return;
+          }
+        }
+        else
+        {
+          peer_run_mismatch_count = 0;
+        }
+      }
       if (!link_was_alive &&
           (state == StartState::WaitingForClearBeam ||
            state == StartState::TimingClearBeam))
@@ -238,6 +303,9 @@ namespace
         packet.sequence == current_sequence)
     {
       state = StartState::WaitingForFinish;
+      start_attempt_started_ms = 0;
+      run_confirmed_ms = millis();
+      peer_run_mismatch_count = 0;
       showStartScreen("RUNNING");
     }
     else if (packet_type == PacketType::Finish)
@@ -266,7 +334,9 @@ namespace
               F("ERROR: Result kept in RAM but could not be saved to flash."));
         }
 
+        start_attempt_started_ms = 0;
         sendPacket(PacketType::FinishAck, packet.sequence, average_us);
+        next_alive_send_ms = millis();
         logElapsed(average_us, local_elapsed_us, finish_elapsed_us);
         clearBeamEvent();
         state = peerIsReady() ? StartState::Ready : StartState::WaitingForPeer;
@@ -387,6 +457,7 @@ void loop()
       results_manager.beginMeasurement(current_sequence);
       state = StartState::SendingStart;
       next_start_retry_ms = 0;
+      start_attempt_started_ms = millis();
       Serial.print(F("Start beam broken, sequence "));
       Serial.println(current_sequence);
       showStartScreen("SENDING START");
@@ -394,7 +465,24 @@ void loop()
     break;
 
   case StartState::SendingStart:
-  // just to reset interrupt flag
+    takeBeamEvent(event_micros);
+    if (static_cast<int32_t>(millis() - start_attempt_started_ms) >=
+        static_cast<int32_t>(k_start_ack_timeout_ms))
+    {
+      results_manager.cancelMeasurement(current_sequence);
+      Serial.println(
+          F("WARNING: No StartAck received; start attempt canceled."));
+      clearBeamEvent();
+      current_sequence = 0;
+      start_event_micros = 0;
+      start_attempt_started_ms = 0;
+      beam_clear_since_ms = 0;
+      peer_run_mismatch_count = 0;
+      state = StartState::WaitingForClearBeam;
+      showStartScreen("START ACK TIMEOUT");
+    }
+    break;
+
   case StartState::WaitingForFinish:
     takeBeamEvent(event_micros);
     break;
@@ -410,12 +498,12 @@ void loop()
       static_cast<int32_t>(millis() - next_start_retry_ms) >= 0)
   {
     sendPacket(PacketType::Start, current_sequence);
-    next_start_retry_ms = millis() + k_retry_interval_ms;
+    next_start_retry_ms = millis() + randomizedRetryIntervalMs();
   }
 
   if (static_cast<int32_t>(millis() - next_alive_send_ms) >= 0)
   {
-    sendPacket(PacketType::Alive, 0, 0, localStatusFlags());
+    sendPacket(PacketType::Alive, localRunSequence(), 0, localStatusFlags());
     next_alive_send_ms = millis() + randomizedAliveIntervalMs();
   }
 

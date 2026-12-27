@@ -44,8 +44,10 @@ bool gateIndicatorBlinkPhase() {
 }
 
 void IRAM_ATTR onBeamFalling() {
-  beam_event_micros = micros();
-  beam_event_pending = true;
+  if (!beam_event_pending) {
+    beam_event_micros = micros();
+    beam_event_pending = true;
+  }
 }
 
 }  // namespace
@@ -94,6 +96,10 @@ uint32_t randomizedAliveIntervalMs() {
   constexpr uint32_t k_jitter_ms = 250;
   return k_base_interval_ms - k_jitter_ms +
          esp_random() % (2 * k_jitter_ms + 1);
+}
+
+uint32_t randomizedRetryIntervalMs() {
+  return k_retry_interval_ms + esp_random() % (k_retry_jitter_ms + 1);
 }
 
 bool takeBeamEvent(uint32_t &event_micros) {
