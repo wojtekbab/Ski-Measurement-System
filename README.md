@@ -1,6 +1,6 @@
-# Ski Timing System
+# Ski Measurement System
 
-A two-gate ski timing setup: break the START beam to begin a run and the FINISH beam to stop it. Both displays show the completed time, and saved results are available from a local page on your phone.
+A two-gate ski measurement setup: break the START beam to begin a run and the FINISH beam to stop it. Both displays show the completed time, and saved results are available from a local page on your phone.
 
 ## How to use it
 
@@ -32,7 +32,7 @@ The START gate provides the `SkiTimer` Wi-Fi network for browsing results. Conne
 - **Hardware:** Two TTGO LoRa32 v2.1 boards with LoRa and OLED displays, two beam sensors, 18650 batteries, charging modules, DC-DC converters, power switches, and battery voltage indicators.
 - **Radio:** START is the master and sends the run sequence to FINISH. FINISH acknowledges the start and retries the result until START acknowledges it. Heartbeats report beam-clear status; retries use a randomized delay to reduce repeated transmit collisions. Check local radio-frequency and duty-cycle rules before use.
 - **Sensor connection:** Each sensor connects to GPIO4. Use a receiver output of 3.3 V or less; a broken beam should pull the input LOW.
-- **Timing:** START measures from its beam break until it receives the FINISH result. FINISH measures from receiving the START packet until its beam break. START averages these intervals to reduce the effect of radio delay, so the displayed time is an estimate rather than a synchronized-clock measurement.
+- **Measurement:** START measures from its beam break until it receives the FINISH result. FINISH measures from receiving the START packet until its beam break. START averages these intervals to reduce the effect of radio delay, so the displayed time is an estimate rather than a synchronized-clock measurement.
 - **Build:** Open the project in VS Code with PlatformIO, or run these commands from the repository folder:
 
   ```powershell
