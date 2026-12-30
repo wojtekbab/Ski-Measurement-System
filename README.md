@@ -40,6 +40,16 @@ The START gate provides the `SkiTimer` Wi-Fi network for browsing results. Conne
   pio run -e finish
   ```
 
+### Project gallery
+
+<table>
+  <tr>
+    <td align="center"><img src="assets/4gates.jpg" alt="Four-gate ski timing setup" width="300"></td>
+    <td align="center"><img src="assets/2gates.jpg" alt="Two gate enclosures" width="300"></td>
+    <td align="center"><img src="assets/webpage.jpg" alt="Ski Timer results page" width="300"></td>
+  </tr>
+</table>
+
 ## License
 
 This project is released under the [MIT License](LICENSE).
